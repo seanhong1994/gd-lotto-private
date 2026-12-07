@@ -159,11 +159,11 @@ async function fetchHistoryDate(date){
  throw new Error(lastError);
 }
 async function importHistoryDates(dates,label,advanceCursor=false){
- let added=0,found=0,noDraw=0,failed=[];
+ let added=0,found=0,noDraw=0,failed=[],failureDetails=[];
  for(let i=0;i<dates.length;i++){
   const date=dates[i];
   try{const r=await fetchHistoryDate(date);if(r.found){found++;if(r.added)added++}else noDraw++}
-  catch(e){failed.push(date)}
+  catch(e){failed.push(date);failureDetails.push({date,error:e&&e.message?e.message:String(e)})}
   save();
   if(advanceCursor){
    localStorage.setItem(HISTORY_CURSOR,dayAfter(date));
@@ -171,10 +171,11 @@ async function importHistoryDates(dates,label,advanceCursor=false){
    if(failed.includes(date))merged.add(date);
    localStorage.setItem(HISTORY_FAILED,JSON.stringify([...merged]));
   }
-  $('historyProgress').textContent=label+'：'+(i+1)+' / '+dates.length+' 天；新增 '+added+' 期；找到 '+found+' 期；无开奖 '+noDraw+' 天；失败 '+failed.length+' 天。每次只发一个请求，自动重试限流。';
+  const sample=failureDetails.slice(-3).map(x=>x.date+'('+x.error+')').join('；');
+  $('historyProgress').textContent=label+'：'+(i+1)+' / '+dates.length+' 天；新增 '+added+' 期；找到 '+found+' 期；无开奖 '+noDraw+' 天；失败 '+failed.length+' 天。'+(sample?'最近失败：'+sample:'');
   await wait(1100);
  }
- return {added,found,noDraw,failed};
+ return {added,found,noDraw,failed,failureDetails};
 }
 $('import3Years').onclick=async()=>{
  const end=todayLocal();let cursor=localStorage.getItem(HISTORY_CURSOR)||HISTORY_START;
@@ -195,7 +196,9 @@ $('retryHistory').onclick=async()=>{
   const result=await importHistoryDates(dates,'重试失败日期');
   const remaining=dates.filter(d=>result.failed.includes(d));
   localStorage.setItem(HISTORY_FAILED,JSON.stringify(remaining));
-  $('historyProgress').textContent='重试完成：新增 '+result.added+' 期；找到 '+result.found+' 期；无开奖 '+result.noDraw+' 天；仍失败 '+remaining.length+' 天。';
+  localStorage.setItem('gdlotto.history.failureDetails',JSON.stringify(result.failureDetails.slice(-50)));
+  const sample=result.failureDetails.slice(0,5).map(x=>x.date+'：'+x.error).join('；');
+  $('historyProgress').textContent='重试完成：新增 '+result.added+' 期；找到 '+result.found+' 期；无开奖 '+result.noDraw+' 天；仍失败 '+remaining.length+' 天。'+(sample?'失败原因示例：'+sample:'');
  }finally{$('retryHistory').disabled=false;save()}
 };
 $('range').onchange=stats;

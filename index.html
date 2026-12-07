@@ -151,10 +151,12 @@ async function importHistoryDates(dates,label,advanceCursor=false){
   }));
   for(const r of results){if(r.error)failed.push(r.date);else if(r.found){found++;if(r.added)added++}}
   save();
-  if(advanceCursor&&batch.length)localStorage.setItem(HISTORY_CURSOR,dayAfter(batch[batch.length-1]));
-  if(i%40===0||i+4>=dates.length){
-   $('historyProgress').textContent=label+'：已处理 '+Math.min(i+4,dates.length)+' / '+dates.length+' 天；新增 '+added+' 期；找到 '+found+' 期；失败 '+failed.length+' 天。';
+  if(advanceCursor&&batch.length){
+   localStorage.setItem(HISTORY_CURSOR,dayAfter(batch[batch.length-1]));
+   const prior=JSON.parse(localStorage.getItem(HISTORY_FAILED)||'[]');
+   localStorage.setItem(HISTORY_FAILED,JSON.stringify([...new Set([...prior,...failed])]));
   }
+  $('historyProgress').textContent=label+'：已处理 '+Math.min(i+4,dates.length)+' / '+dates.length+' 天；新增 '+added+' 期；找到 '+found+' 期；失败 '+failed.length+' 天。
   await wait(250);
  }
  return {added,found,failed};
@@ -162,7 +164,6 @@ async function importHistoryDates(dates,label,advanceCursor=false){
 $('import3Years').onclick=async()=>{
  const end=todayLocal();
  let cursor=localStorage.getItem(HISTORY_CURSOR)||HISTORY_START;
- if(cursor>end) cursor=HISTORY_START;
  const dates=[];for(let d=cursor;d<=end;d=dayAfter(d))dates.push(d);
  if(!dates.length){$('historyProgress').textContent='三年历史日期范围已处理。';return}
  $('import3Years').disabled=true;

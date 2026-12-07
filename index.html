@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827"><meta name="description" content="私人 Grand Dragon Lotto 历史记录与统计工具">
+<link rel="manifest" href="manifest.webmanifest">
+<title>GD Lotto 私人分析</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#141f30;--line:#29384d;--muted:#9aabc1;--accent:#56c6a9;--text:#edf3fb}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,-apple-system,"Segoe UI",sans-serif}
+header{padding:22px 16px 14px;background:#101827;position:sticky;top:0;z-index:3;border-bottom:1px solid var(--line)}
+h1{font-size:21px;margin:0 0 5px}header p{margin:0;color:var(--muted);font-size:12px}
+main{max-width:900px;margin:auto;padding:14px;display:grid;gap:13px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:15px}
+h2{font-size:16px;margin:0 0 12px}.muted{color:var(--muted);font-size:12px;line-height:1.5}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}input,textarea,select,button{font:inherit;border-radius:9px;border:1px solid var(--line);padding:10px;background:#0c1727;color:var(--text)}
+input,textarea{min-width:0;flex:1}textarea{width:100%;min-height:82px}button{background:#1b3447;cursor:pointer}button.primary{background:#147d69;border-color:#147d69}button:active{opacity:.8}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.stat{background:#0c1727;border:1px solid var(--line);padding:10px;border-radius:10px}.stat b{font-size:22px;display:block}.stat span{font-size:11px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}th{color:var(--muted)}
+.ball{display:inline-flex;align-items:center;justify-content:center;background:#1e3a4b;border:1px solid #3d6677;border-radius:7px;min-width:38px;height:30px;margin:2px;font-weight:700}
+#message{color:var(--accent);min-height:18px;font-size:12px}.warning{color:#f4c77b}
+.small{font-size:12px}.hidden{display:none}
+</style>
+</head>
+<body>
+<header><h1>GD Lotto 私人分析</h1><p>本机保存 · 历史统计 · 600 组候选 · Excel 兼容 CSV</p></header>
+<main>
+<section class="card">
+<h2>数据概况</h2><div class="grid">
+<div class="stat"><b id="drawCount">0</b><span>已保存开奖期数</span></div>
+<div class="stat"><b id="numberCount">0</b><span>号码记录数</span></div>
+<div class="stat"><b id="latestDate">—</b><span>最新日期</span></div>
+</div><p id="message"></p>
+<p class="muted warning">注意：历史频率与遗漏只描述过去，不会改变下一期开奖的随机概率，也不代表预测或保证中奖。</p>
+</section>
+<section class="card">
+<h2>新增一期开奖结果</h2>
+<div class="row"><input id="drawDate" type="date"><button class="primary" id="addDraw">保存 23 个号码</button></div>
+<p class="muted">按顺序输入：头奖 3 个、特别奖 10 个、安慰奖 10 个。每个号码必须是 0000–9999。</p>
+<textarea id="drawNumbers" placeholder="例如：1234, 5678, 9012, ... 共 23 个号码"></textarea>
+</section>
+<section class="card">
+<h2>导入 / 导出历史数据</h2>
+<div class="row"><input id="csvFile" type="file" accept=".csv,text/csv"><button id="importCsv">导入 CSV</button><button id="exportCsv">导出 Excel CSV</button></div>
+<p class="muted">CSV 格式：date,numbers；numbers 栏放 23 个以逗号分隔的四位号码。导入会按日期去重，不会覆盖已有记录。</p>
+</section>
+<section class="card">
+<h2>自动检查更新（JSON Feed）</h2>
+<input id="feedUrl" type="url" placeholder="粘贴你自己的 JSON Feed URL">
+<div class="row" style="margin-top:8px"><button id="saveFeed">保存 Feed 地址</button><button id="syncFeed" class="primary">现在检查更新</button></div>
+<p class="muted">Feed 必须允许浏览器跨域读取（CORS），格式为数组：[{ "date":"2026-12-08", "numbers":["0001",...共23个] }]。此功能是打开应用或手动点击时检查，不保证应用关闭时后台自动运行。</p>
+</section>
+<section class="card">
+<h2>号码统计</h2><div class="row"><label class="small">统计最近</label><select id="range"><option value="all">全部记录</option><option value="30">最近 30 期</option><option value="100">最近 100 期</option><option value="300">最近 300 期</option></select></div>
+<div class="grid" style="margin-top:10px"><div><h3 class="small">热号 Top 10</h3><div id="hot"></div></div><div><h3 class="small">冷号 Top 10</h3><div id="cold"></div></div></div>
+<h3 class="small">各位置数字分布（千 / 百 / 十 / 个位）</h3><div id="positions" class="grid"></div>
+</section>
+<section class="card">
+<h2>生成 600 组四位候选号码</h2>
+<div class="row"><button id="generate" class="primary">生成 / 重新生成 600 组</button><button id="exportCandidates">导出候选 CSV</button></div>
+<p class="muted">按历史号码频率作描述性排序，并混合随机候选；不是提高中奖概率的模型。</p>
+<div style="overflow:auto"><table><thead><tr><th>排名</th><th>号码</th><th>历史出现次数</th><th>评分</th></tr></thead><tbody id="candidates"></tbody></table></div>
+</section>
+<section class="card">
+<h2>已保存开奖记录</h2><div style="overflow:auto"><table><thead><tr><th>日期</th><th>头奖</th><th>特别奖</th><th>安慰奖</th><th></th></tr></thead><tbody id="drawRows"></tbody></table></div>
+</section>
+</main>
+<script>
+const KEY='gdlotto.draws.v1', FEED='gdlotto.feed.v1';
+let draws=JSON.parse(localStorage.getItem(KEY)||'[]'), candidates=[];
+const $=id=>document.getElementById(id);
+const pad=n=>String(n).padStart(4,'0');
+function msg(s){$('message').textContent=s}
+function save(){draws.sort((a,b)=>b.date.localeCompare(a.date));localStorage.setItem(KEY,JSON.stringify(draws));render()}
+function validNums(a){return Array.isArray(a)&&a.length===23&&a.every(x=>/^\d{4}$/.test(String(x)))}
+function parseNums(s){return s.trim().split(/[\s,，;；]+/).filter(Boolean).map(x=>String(x).trim())}
+function add(date,nums){if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!validNums(nums))return false;if(draws.some(d=>d.date===date))return false;draws.push({date,numbers:nums.map(String)});return true}
+function render(){
+ $('drawCount').textContent=draws.length;$('numberCount').textContent=draws.length*23;$('latestDate').textContent=draws[0]?.date||'—';
+ $('drawRows').innerHTML=draws.map(d=>'<tr><td>'+d.date+'</td><td>'+d.numbers.slice(0,3).join(' · ')+'</td><td>'+d.numbers.slice(3,13).join(' · ')+'</td><td>'+d.numbers.slice(13).join(' · ')+'</td><td><button data-del="'+d.date+'">删除</button></td></tr>').join('');
+ $('drawRows').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('删除 '+b.dataset.del+' 这期记录？')){draws=draws.filter(d=>d.date!==b.dataset.del);save()}});
+ stats();
+}
+function selected(){let n=$('range').value;return n==='all'?draws:draws.slice(0,Number(n))}
+function stats(){
+ const ds=selected(), f=Array(10000).fill(0), pos=Array.from({length:4},()=>Array(10).fill(0));
+ ds.forEach(d=>d.numbers.forEach(v=>{f[Number(v)]++;String(v).split('').forEach((c,i)=>pos[i][Number(c)]++)}));
+ const ranked=f.map((c,i)=>({n:i,c})).filter(x=>x.c>0).sort((a,b)=>b.c-a.c||a.n-b.n);
+ $('hot').innerHTML=ranked.slice(0,10).map(x=>'<span class="ball">'+pad(x.n)+'</span><span class="small">'+x.c+'次 </span>').join('')||'暂无数据';
+ $('cold').innerHTML=(ranked.length?ranked.slice().reverse().slice(0,10):[]).map(x=>'<span class="ball">'+pad(x.n)+'</span><span class="small">'+x.c+'次 </span>').join('')||'暂无数据';
+ $('positions').innerHTML=pos.map((a,i)=>'<div class="stat"><b>'+(i+1)+' 位</b><span>'+a.map((v,j)=>j+':'+v).join('　')+'</span></div>').join('');
+}
+function csv(rows){return '\ufeff'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n')}
+function download(name,text,type='text/csv;charset=utf-8'){const a=document.createElement('a'),u=URL.createObjectURL(new Blob([text],{type}));a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+$('drawDate').value=new Date().toISOString().slice(0,10);
+$('addDraw').onclick=()=>{const ok=add($('drawDate').value,parseNums($('drawNumbers').value));if(ok){save();$('drawNumbers').value='';msg('已保存。')}else msg('保存失败：请检查日期、23 个四位号码，或该日期是否已存在。')};
+$('importCsv').onclick=async()=>{const f=$('csvFile').files[0];if(!f){msg('请先选择 CSV 文件。');return}const lines=(await f.text()).replace(/^\ufeff/,'').split(/\r?\n/).filter(Boolean);let count=0;for(let i=1;i<lines.length;i++){const m=lines[i].match(/^([^,]+),"(.*)"$/);if(!m)continue;const nums=parseNums(m[2]);if(add(m[1].trim(),nums))count++}save();msg('导入完成：新增 '+count+' 期；重复或格式不正确的记录已跳过。')};
+$('exportCsv').onclick=()=>download('gd-lotto-history.csv',csv([['date','numbers'],...draws.map(d=>[d.date,d.numbers.join(' ')])]));
+$('saveFeed').onclick=()=>{localStorage.setItem(FEED,$('feedUrl').value.trim());msg('Feed 地址已保存在本机。')};
+$('feedUrl').value=localStorage.getItem(FEED)||'';
+async function sync(){const u=localStorage.getItem(FEED);if(!u){msg('请先填写并保存 Feed URL。');return}try{const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(!Array.isArray(data))throw Error('Feed 须为 JSON 数组');let n=0;for(const d of data){if(d&&add(String(d.date),d.numbers))n++}save();msg('检查完成：新增 '+n+' 期；重复或无效记录已跳过。')}catch(e){msg('更新失败：'+e.message+'。请检查网址、网络及 CORS 设置。')}}
+$('syncFeed').onclick=sync;
+$('range').onchange=stats;
+$('generate').onclick=()=>{
+ const ds=selected(),freq=Array(10000).fill(0);ds.forEach(d=>d.numbers.forEach(v=>freq[+v]++));
+ const max=Math.max(1,...freq), pool=new Set();
+ while(pool.size<600){let n=Math.floor(Math.random()*10000);pool.add(n)}
+ candidates=[...pool].map(n=>({n,c:freq[n],score:Math.round((freq[n]/max)*1000)/10})).sort((a,b)=>b.score-a.score||a.n-b.n);
+ $('candidates').innerHTML=candidates.map((x,i)=>'<tr><td>'+(i+1)+'</td><td><b>'+pad(x.n)+'</b></td><td>'+x.c+'</td><td>'+x.score+'</td></tr>').join('');
+};
+$('exportCandidates').onclick=()=>{if(!candidates.length){msg('请先生成候选号码。');return}download('gd-lotto-600-candidates.csv',csv([['rank','number','historical_count','score'],...candidates.map((x,i)=>[i+1,pad(x.n),x.c,x.score])]))};
+render();sync();
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script>
+</body></html>

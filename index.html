@@ -98,9 +98,28 @@ $('drawDate').value=new Date().toISOString().slice(0,10);
 $('addDraw').onclick=()=>{const ok=add($('drawDate').value,parseNums($('drawNumbers').value));if(ok){save();$('drawNumbers').value='';msg('已保存。')}else msg('保存失败：请检查日期、23 个四位号码，或该日期是否已存在。')};
 $('importCsv').onclick=async()=>{const f=$('csvFile').files[0];if(!f){msg('请先选择 CSV 文件。');return}const lines=(await f.text()).replace(/^\ufeff/,'').split(/\r?\n/).filter(Boolean);let count=0;for(let i=1;i<lines.length;i++){const m=lines[i].match(/^([^,]+),"(.*)"$/);if(!m)continue;const nums=parseNums(m[2]);if(add(m[1].trim(),nums))count++}save();msg('导入完成：新增 '+count+' 期；重复或格式不正确的记录已跳过。')};
 $('exportCsv').onclick=()=>download('gd-lotto-history.csv',csv([['date','numbers'],...draws.map(d=>[d.date,d.numbers.join(' ')])]));
-$('saveFeed').onclick=()=>{localStorage.setItem(FEED,$('feedUrl').value.trim());msg('Feed 地址已保存在本机。')};
-$('feedUrl').value=localStorage.getItem(FEED)||'';
-async function sync(){const u=localStorage.getItem(FEED);if(!u){msg('请先填写并保存 Feed URL。');return}try{const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const data=await r.json();if(!Array.isArray(data))throw Error('Feed 须为 JSON 数组');let n=0;for(const d of data){if(d&&add(String(d.date),d.numbers))n++}save();msg('检查完成：新增 '+n+' 期；重复或无效记录已跳过。')}catch(e){msg('更新失败：'+e.message+'。请检查网址、网络及 CORS 设置。')}}
+async function sync(){
+ try{
+  msg('正在连接 4DLIVETODAY，读取 Grand Dragon 最新结果…');
+  const response=await fetch(API,{cache:'no-store'});
+  if(!response.ok) throw new Error('HTTP '+response.status);
+  const payload=await response.json();
+  const list=payload&&payload.data&&payload.data.results;
+  if(!Array.isArray(list)) throw new Error('API 返回格式不符合预期');
+  let added=0,skipped=0;
+  for(const d of list){
+   if(!d||d.operator!=='gd'||!d.date){skipped++;continue}
+   const nums=[d.first,d.second,d.third,...(d.special||[]),...(d.consolation||[])].map(x=>String(x));
+   if(!validNums(nums)||d.status==='verifying'){skipped++;continue}
+   if(add(String(d.date),nums)) added++;
+  }
+  save();
+  const latest=draws[0]?draws[0].date:'—';
+  msg('检查完成：新增 '+added+' 期；跳过 '+skipped+' 条无效、待核对或重复记录。最新保存日期：'+latest+'。来源：4dlivetoday.com');
+ }catch(error){
+  msg('自动更新失败：'+(error&&error.message?error.message:String(error))+'。请稍后重试；现有历史数据不会被删除。');
+ }
+}
 $('syncFeed').onclick=sync;
 $('range').onchange=stats;
 $('generate').onclick=()=>{

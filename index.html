@@ -52,6 +52,12 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <p class="muted">数据来源：4DLIVETODAY 免费 JSON API。每次打开 App 自动检查最新 30 期；只保存完整 23 个号码并按日期去重。开彩数据会标注来源及核对状态。App 关闭时不会保证后台更新。</p>
 </section>
 <section class="card">
+<h2>补齐最近 3 年历史数据</h2>
+<p class="muted">按日期逐日查询 Grand Dragon 历史结果（2023-12-08 至今天），自动去重并保留来源状态。预计需要几分钟；请保持此页面打开。中途关闭后可继续。</p>
+<div class="row"><button id="import3Years" class="primary">开始 / 继续导入 3 年历史</button><button id="retryHistory">重试失败日期</button></div>
+<p id="historyProgress" class="muted">尚未开始。</p>
+</section>
+<section class="card">
 <h2>号码统计</h2><div class="row"><label class="small">统计最近</label><select id="range"><option value="all">全部记录</option><option value="30">最近 30 期</option><option value="100">最近 100 期</option><option value="300">最近 300 期</option></select></div>
 <div class="grid" style="margin-top:10px"><div><h3 class="small">热号 Top 10</h3><div id="hot"></div></div><div><h3 class="small">冷号 Top 10</h3><div id="cold"></div></div></div>
 <h3 class="small">各位置数字分布（千 / 百 / 十 / 个位）</h3><div id="positions" class="grid"></div>
@@ -76,7 +82,7 @@ function msg(s){$('message').textContent=s}
 function save(){draws.sort((a,b)=>b.date.localeCompare(a.date));localStorage.setItem(KEY,JSON.stringify(draws));render()}
 function validNums(a){return Array.isArray(a)&&a.length===23&&a.every(x=>/^\d{4}$/.test(String(x)))}
 function parseNums(s){return s.trim().split(/[\s,，;；]+/).filter(Boolean).map(x=>String(x).trim())}
-function add(date,nums){if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!validNums(nums))return false;if(draws.some(d=>d.date===date))return false;draws.push({date,numbers:nums.map(String)});return true}
+function add(date,nums,status='history'){if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!validNums(nums))return false;if(draws.some(d=>d.date===date))return false;draws.push({date,numbers:nums.map(String),source:'4dlivetoday.com',status});return true}
 function render(){
  $('drawCount').textContent=draws.length;$('numberCount').textContent=draws.length*23;$('latestDate').textContent=draws[0]?.date||'—';
  $('drawRows').innerHTML=draws.map(d=>'<tr><td>'+d.date+'</td><td>'+d.numbers.slice(0,3).join(' · ')+'</td><td>'+d.numbers.slice(3,13).join(' · ')+'</td><td>'+d.numbers.slice(13).join(' · ')+'</td><td><button data-del="'+d.date+'">删除</button></td></tr>').join('');
@@ -111,7 +117,7 @@ async function sync(){
    if(!d||d.operator!=='gd'||!d.date){skipped++;continue}
    const nums=[d.first,d.second,d.third,...(d.special||[]),...(d.consolation||[])].map(x=>String(x));
    if(!validNums(nums)||d.status==='verifying'){skipped++;continue}
-   if(add(String(d.date),nums)) added++;
+   if(add(String(d.date),nums,d.status||'history')) added++;
   }
   save();
   const latest=draws[0]?draws[0].date:'—';
@@ -121,6 +127,64 @@ async function sync(){
  }
 }
 $('syncFeed').onclick=sync;
+const HISTORY_START='2023-12-08', HISTORY_CURSOR='gdlotto.history.cursor.v1', HISTORY_FAILED='gdlotto.history.failed.v1';
+function dayAfter(iso){const d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)}
+function todayLocal(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function fetchHistoryDate(date){
+ const response=await fetch('https://4dlivetoday.com/api/v1/results/'+date,{cache:'no-store'});
+ if(!response.ok) throw new Error('HTTP '+response.status);
+ const payload=await response.json(), list=payload&&payload.data&&payload.data.results;
+ if(!Array.isArray(list)) throw new Error('格式错误');
+ const d=list.find(x=>x&&x.operator==='gd'&&x.date===date);
+ if(!d) return {date,found:false};
+ const nums=[d.first,d.second,d.third,...(d.special||[]),...(d.consolation||[])].map(x=>String(x));
+ if(!validNums(nums)||d.status==='verifying') throw new Error('号码不完整或仍待核对');
+ return {date,found:true,added:add(date,nums,d.status||'history')};
+}
+async function importHistoryDates(dates,label){
+ let added=0,found=0,failed=[];
+ for(let i=0;i<dates.length;i+=4){
+  const batch=dates.slice(i,i+4);
+  const results=await Promise.all(batch.map(async date=>{
+   try{return await fetchHistoryDate(date)}catch(e){return {date,error:e.message}}
+  }));
+  for(const r of results){if(r.error)failed.push(r.date);else if(r.found){found++;if(r.added)added++}}
+  if(i%40===0||i+4>=dates.length){
+   save();
+   $('historyProgress').textContent=label+'：已处理 '+Math.min(i+4,dates.length)+' / '+dates.length+' 天；新增 '+added+' 期；找到 '+found+' 期；失败 '+failed.length+' 天。';
+  }
+  await wait(250);
+ }
+ return {added,found,failed};
+}
+$('import3Years').onclick=async()=>{
+ const end=todayLocal();
+ let cursor=localStorage.getItem(HISTORY_CURSOR)||HISTORY_START;
+ if(cursor>end) cursor=HISTORY_START;
+ const dates=[];for(let d=cursor;d<=end;d=dayAfter(d))dates.push(d);
+ if(!dates.length){$('historyProgress').textContent='三年历史日期范围已处理。';return}
+ $('import3Years').disabled=true;
+ try{
+  const result=await importHistoryDates(dates,'三年历史导入');
+  const old=JSON.parse(localStorage.getItem(HISTORY_FAILED)||'[]');
+  localStorage.setItem(HISTORY_FAILED,JSON.stringify([...new Set([...old,...result.failed])]));
+  localStorage.setItem(HISTORY_CURSOR,dayAfter(end));
+  $('historyProgress').textContent='导入完成：新增 '+result.added+' 期，找到 '+result.found+' 期，失败 '+result.failed.length+' 天。'+(result.failed.length?'可点击“重试失败日期”。':'');
+ }catch(e){$('historyProgress').textContent='导入中断：'+e.message+'。再次点击可继续。'}
+ finally{$('import3Years').disabled=false;save()}
+};
+$('retryHistory').onclick=async()=>{
+ const dates=JSON.parse(localStorage.getItem(HISTORY_FAILED)||'[]');
+ if(!dates.length){$('historyProgress').textContent='目前没有待重试日期。';return}
+ $('retryHistory').disabled=true;
+ try{
+  const result=await importHistoryDates(dates,'重试失败日期');
+  const remaining=dates.filter(d=>result.failed.includes(d));
+  localStorage.setItem(HISTORY_FAILED,JSON.stringify(remaining));
+  $('historyProgress').textContent='重试完成：新增 '+result.added+' 期；仍失败 '+remaining.length+' 天。';
+ }finally{$('retryHistory').disabled=false;save()}
+};
 $('range').onchange=stats;
 $('generate').onclick=()=>{
  const ds=selected(),freq=Array(10000).fill(0);ds.forEach(d=>d.numbers.forEach(v=>freq[+v]++));

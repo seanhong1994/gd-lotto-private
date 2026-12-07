@@ -46,10 +46,10 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <p class="muted">CSV 格式：date,numbers；numbers 栏放 23 个以逗号分隔的四位号码。导入会按日期去重，不会覆盖已有记录。</p>
 </section>
 <section class="card">
-<h2>自动检查更新（JSON Feed）</h2>
-<input id="feedUrl" type="url" placeholder="粘贴你自己的 JSON Feed URL">
-<div class="row" style="margin-top:8px"><button id="saveFeed">保存 Feed 地址</button><button id="syncFeed" class="primary">现在检查更新</button></div>
-<p class="muted">Feed 必须允许浏览器跨域读取（CORS），格式为数组：[{ "date":"2026-12-08", "numbers":["0001",...共23个] }]。此功能是打开应用或手动点击时检查，不保证应用关闭时后台自动运行。</p>
+<h2>自动更新 Grand Dragon 开奖结果</h2>
+<input id="feedUrl" type="url" value="https://4dlivetoday.com/api/v1/operators/gd?limit=30" placeholder="数据来源 API">
+<div class="row" style="margin-top:8px"><button id="syncFeed" class="primary">现在检查更新</button></div>
+<p class="muted">数据来源：4DLIVETODAY 免费 JSON API。每次打开 App 自动检查最新 30 期；只保存完整 23 个号码并按日期去重。开彩数据会标注来源及核对状态。App 关闭时不会保证后台更新。</p>
 </section>
 <section class="card">
 <h2>号码统计</h2><div class="row"><label class="small">统计最近</label><select id="range"><option value="all">全部记录</option><option value="30">最近 30 期</option><option value="100">最近 100 期</option><option value="300">最近 300 期</option></select></div>
@@ -67,7 +67,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 </section>
 </main>
 <script>
-const KEY='gdlotto.draws.v1', FEED='gdlotto.feed.v1';
+const KEY='gdlotto.draws.v1';\nconst API='https://4dlivetoday.com/api/v1/operators/gd?limit=30';
 let draws=JSON.parse(localStorage.getItem(KEY)||'[]'), candidates=[];
 const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(4,'0');

@@ -63,8 +63,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <h3 class="small">各位置数字分布（千 / 百 / 十 / 个位）</h3><div id="positions" class="grid"></div>
 </section>
 <section class="card">
-<h2>生成 600 组四位候选号码</h2>
-<div class="row"><button id="generate" class="primary">生成 / 重新生成 600 组</button><button id="exportCandidates">导出候选 CSV</button></div>
+<h2>生成历史模型评分最高的 600 组</h2>
+<div class="row"><button id="generate" class="primary">计算并排序 600 组</button><button id="exportCandidates">导出候选 CSV</button></div><p class="muted">评分权重：历史总频率 45%、最近 100 期频率 35%、四个位置数字分布 20%。这是历史统计排序，不代表未来中奖概率更高。</p>
 <p class="muted">按历史号码频率作描述性排序，并混合随机候选；不是提高中奖概率的模型。</p>
 <div style="overflow:auto"><table><thead><tr><th>排名</th><th>号码</th><th>历史出现次数</th><th>评分</th></tr></thead><tbody id="candidates"></tbody></table></div>
 </section>
@@ -189,11 +189,18 @@ $('retryHistory').onclick=async()=>{
 };
 $('range').onchange=stats;
 $('generate').onclick=()=>{
- const ds=selected(),freq=Array(10000).fill(0);ds.forEach(d=>d.numbers.forEach(v=>freq[+v]++));
- const max=Math.max(1,...freq), pool=new Set();
- while(pool.size<600){let n=Math.floor(Math.random()*10000);pool.add(n)}
- candidates=[...pool].map(n=>({n,c:freq[n],score:Math.round((freq[n]/max)*1000)/10})).sort((a,b)=>b.score-a.score||a.n-b.n);
- $('candidates').innerHTML=candidates.map((x,i)=>'<tr><td>'+(i+1)+'</td><td><b>'+pad(x.n)+'</b></td><td>'+x.c+'</td><td>'+x.score+'</td></tr>').join('');
+ const ds=selected(),recent=ds.slice(0,100),freq=Array(10000).fill(0),recentFreq=Array(10000).fill(0);
+ const pos=Array.from({length:4},()=>Array(10).fill(0));
+ ds.forEach(d=>d.numbers.forEach(v=>{const n=Number(v);freq[n]++;String(v).padStart(4,'0').split('').forEach((c,i)=>pos[i][Number(c)]++)}));
+ recent.forEach(d=>d.numbers.forEach(v=>recentFreq[Number(v)]++));
+ const maxAll=Math.max(1,...freq),maxRecent=Math.max(1,...recentFreq);
+ const posScore=n=>{const digits=pad(n).split('').map(Number);return digits.reduce((sum,d,i)=>sum+pos[i][d]/Math.max(1,ds.length*23),0)/4};
+ const allPos=Array.from({length:10000},(_,n)=>posScore(n)),maxPos=Math.max(1e-9,...allPos);
+ candidates=Array.from({length:10000},(_,n)=>({
+  n,c:freq[n],
+  score:Math.round((0.45*freq[n]/maxAll+0.35*recentFreq[n]/maxRecent+0.20*allPos[n]/maxPos)*10000)/100
+ })).sort((a,b)=>b.score-a.score||b.c-a.c||a.n-b.n).slice(0,600);
+ $('candidates').innerHTML=candidates.map((x,i)=>'<tr><td>'+(i+1)+'</td><td><b>'+pad(x.n)+'</b></td><td>'+x.c+'</td><td>'+x.score.toFixed(2)+'</td></tr>').join('');
 };
 $('exportCandidates').onclick=()=>{if(!candidates.length){msg('请先生成候选号码。');return}download('gd-lotto-600-candidates.csv',csv([['rank','number','historical_count','score'],...candidates.map((x,i)=>[i+1,pad(x.n),x.c,x.score])]))};
 render();sync();

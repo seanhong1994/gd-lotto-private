@@ -67,7 +67,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 </section>
 </main>
 <script>
-const KEY='gdlotto.draws.v1';\nconst API='https://4dlivetoday.com/api/v1/operators/gd?limit=30';
+const KEY='gdlotto.draws.v1';
+const API='https://4dlivetoday.com/api/v1/operators/gd?limit=30';
 let draws=JSON.parse(localStorage.getItem(KEY)||'[]'), candidates=[];
 const $=id=>document.getElementById(id);
 const pad=n=>String(n).padStart(4,'0');

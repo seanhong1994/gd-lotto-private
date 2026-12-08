@@ -49,7 +49,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <h2>自动更新 Grand Dragon 开奖结果</h2>
 <input id="feedUrl" type="url" value="https://4dlivetoday.com/api/v1/operators/gd?limit=30" placeholder="数据来源 API">
 <div class="row" style="margin-top:8px"><button id="syncFeed" class="primary">现在检查更新</button></div>
-<p class="muted">数据来源：4DLIVETODAY 免费 JSON API。每次打开 App 自动检查最新 30 期；只保存完整 23 个号码并按日期去重。开彩数据会标注来源及核对状态。App 关闭时不会保证后台更新。</p>
+<p class="muted">数据来源：4DLIVETODAY 免费 JSON API（CC BY 4.0）。每次打开 App 自动检查最新 30 期；只保存完整 23 个号码并按日期去重。status=checked 才代表官方与独立来源核对一致；history 仅为历史档案导入，不等于官方逐期核实。App 关闭时不会保证后台更新。</p>
 </section>
 <section class="card">
 <h2>补齐最近 3 年历史数据</h2>
@@ -146,7 +146,7 @@ async function fetchHistoryDate(date){
    const payload=await response.json(),list=payload&&payload.data&&payload.data.results;
    if(!Array.isArray(list)) throw new Error('API 返回格式错误');
    const d=list.find(x=>x&&x.operator==='gd'&&x.date===date);
-   if(!d)return {date,found:false,noDraw:true};
+   if(!d)throw new Error('该日期 API 没有返回 Grand Dragon 记录；不能据此认定当天没有开奖，已列入待核实重试');
    const nums=[d.first,d.second,d.third,...(d.special||[]),...(d.consolation||[])].map(x=>String(x));
    if(!validNums(nums))throw new Error('号码不完整');
    if(d.status==='verifying')throw new Error('该期仍在核对');
@@ -172,7 +172,7 @@ async function importHistoryDates(dates,label,advanceCursor=false){
    localStorage.setItem(HISTORY_FAILED,JSON.stringify([...merged]));
   }
   const sample=failureDetails.slice(-3).map(x=>x.date+'('+x.error+')').join('；');
-  $('historyProgress').textContent=label+'：'+(i+1)+' / '+dates.length+' 天；新增 '+added+' 期；找到 '+found+' 期；无开奖 '+noDraw+' 天；失败 '+failed.length+' 天。'+(sample?'最近失败：'+sample:'');
+  $('historyProgress').textContent=label+'：'+(i+1)+' / '+dates.length+' 天；新增 '+added+' 期；找到 '+found+' 期；API无记录/待核实 '+noDraw+' 天；失败 '+failed.length+' 天。'+(sample?'最近失败：'+sample:'');
   await wait(1100);
  }
  return {added,found,noDraw,failed,failureDetails};
@@ -184,7 +184,7 @@ $('import3Years').onclick=async()=>{
  $('import3Years').disabled=true;
  try{
   const result=await importHistoryDates(dates,'三年历史导入',true);
-  $('historyProgress').textContent='导入完成：新增 '+result.added+' 期；找到 '+result.found+' 期；无开奖 '+result.noDraw+' 天；失败 '+result.failed.length+' 天。';
+  $('historyProgress').textContent='导入完成：新增 '+result.added+' 期；找到 '+result.found+' 期；API无记录/待核实 '+result.noDraw+' 天；失败 '+result.failed.length+' 天。';
  }catch(e){$('historyProgress').textContent='导入中断：'+e.message+'。再次点击可继续。'}
  finally{$('import3Years').disabled=false;save()}
 };
@@ -198,7 +198,7 @@ $('retryHistory').onclick=async()=>{
   localStorage.setItem(HISTORY_FAILED,JSON.stringify(remaining));
   localStorage.setItem('gdlotto.history.failureDetails',JSON.stringify(result.failureDetails.slice(-50)));
   const sample=result.failureDetails.slice(0,5).map(x=>x.date+'：'+x.error).join('；');
-  $('historyProgress').textContent='重试完成：新增 '+result.added+' 期；找到 '+result.found+' 期；无开奖 '+result.noDraw+' 天；仍失败 '+remaining.length+' 天。'+(sample?'失败原因示例：'+sample:'');
+  $('historyProgress').textContent='重试完成：新增 '+result.added+' 期；找到 '+result.found+' 期；API无记录/待核实 '+result.noDraw+' 天；仍失败 '+remaining.length+' 天。'+(sample?'失败原因示例：'+sample:'');
  }finally{$('retryHistory').disabled=false;save()}
 };
 $('range').onchange=stats;

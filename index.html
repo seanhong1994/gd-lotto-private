@@ -31,7 +31,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <div class="stat"><b id="drawCount">0</b><span>已保存开奖期数</span></div>
 <div class="stat"><b id="numberCount">0</b><span>号码记录数</span></div>
 <div class="stat"><b id="latestDate">—</b><span>最新日期</span></div>
-</div><p id="message"></p>
+</div><div class="grid" style="margin-top:8px"><div class="stat"><b id="expectedDays">1,096</b><span>目标日历天数（2023-12-08 至 2026-12-07）</span></div><div class="stat"><b id="validDraws">0</b><span>格式完整记录</span></div><div class="stat"><b id="missingDays">1,096</b><span>尚未收录的日期（不等于确认漏期开奖）</span></div></div><p id="auditNote" class="muted">正在检查本机数据完整性…</p><p id="message"></p>
 <p class="muted warning">注意：历史频率与遗漏只描述过去，不会改变下一期开奖的随机概率，也不代表预测或保证中奖。</p>
 </section>
 <section class="card">
@@ -53,7 +53,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 </section>
 <section class="card">
 <h2>补齐最近 3 年历史数据</h2>
-<p class="muted">按日期逐日查询 Grand Dragon 历史结果（2023-12-08 至今天），自动去重并保留来源状态。预计需要几分钟；请保持此页面打开。中途关闭后可继续。</p>
+<p class="muted">按日期逐日查询 Grand Dragon 历史结果（固定范围：2023-12-08 至 2026-12-07，共 1,096 个日历日期）。自动去重并保留来源状态。没有返回记录不代表当天无开奖；只有 API 明确标记 no_draw 才会计为无开奖。中途关闭后可继续。</p>
 <div class="row"><button id="import3Years" class="primary">开始 / 继续导入 3 年历史</button><button id="retryHistory">重试失败日期</button></div>
 <p id="historyProgress" class="muted">尚未开始。</p>
 </section>
@@ -84,10 +84,20 @@ function validNums(a){return Array.isArray(a)&&a.length===23&&a.every(x=>/^\d{4}
 function parseNums(s){return s.trim().split(/[\s,，;；]+/).filter(Boolean).map(x=>String(x).trim())}
 function add(date,nums,status='history'){if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!validNums(nums))return false;if(draws.some(d=>d.date===date))return false;draws.push({date,numbers:nums.map(String),source:'4dlivetoday.com',status});return true}
 function render(){
- $('drawCount').textContent=draws.length;$('numberCount').textContent=draws.length*23;$('latestDate').textContent=draws[0]?.date||'—';
+ $('drawCount').textContent=draws.length;$('numberCount').textContent=draws.reduce((n,d)=>n+(Array.isArray(d.numbers)?d.numbers.length:0),0);$('latestDate').textContent=draws[0]?.date||'—'; auditData();
  $('drawRows').innerHTML=draws.map(d=>'<tr><td>'+d.date+'</td><td>'+d.numbers.slice(0,3).join(' · ')+'</td><td>'+d.numbers.slice(3,13).join(' · ')+'</td><td>'+d.numbers.slice(13).join(' · ')+'</td><td><button data-del="'+d.date+'">删除</button></td></tr>').join('');
  $('drawRows').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('删除 '+b.dataset.del+' 这期记录？')){draws=draws.filter(d=>d.date!==b.dataset.del);save()}});
  stats();
+}
+function auditData(){
+ const start=new Date(HISTORY_START+'T00:00:00Z'),end=new Date(HISTORY_END+'T00:00:00Z'),expected=[];
+ for(let d=new Date(start);d<=end;d.setUTCDate(d.getUTCDate()+1))expected.push(d.toISOString().slice(0,10));
+ const byDate=new Map(draws.map(d=>[d.date,d]));
+ const valid=draws.filter(d=>validNums(d.numbers)).length;
+ const inRange=expected.filter(date=>byDate.has(date)).length;
+ const missing=expected.length-inRange,invalid=draws.length-valid;
+ $('expectedDays').textContent=expected.length.toLocaleString();$('validDraws').textContent=valid.toLocaleString();$('missingDays').textContent=missing.toLocaleString();
+ $('auditNote').textContent='覆盖 '+inRange+'/'+expected.length+' 个日期；格式不完整 '+invalid+' 期。未收录日期仅表示本机没有记录，必须逐日与开奖档案核对后，才能判断是否确实有开奖或缺档。';
 }
 function selected(){let n=$('range').value;return n==='all'?draws:draws.slice(0,Number(n))}
 function stats(){
@@ -127,7 +137,7 @@ async function sync(){
  }
 }
 $('syncFeed').onclick=sync;
-const HISTORY_START='2023-12-08', HISTORY_CURSOR='gdlotto.history.cursor.v1', HISTORY_FAILED='gdlotto.history.failed.v1';
+const HISTORY_START='2023-12-08', HISTORY_END='2026-12-07', HISTORY_CURSOR='gdlotto.history.cursor.v1', HISTORY_FAILED='gdlotto.history.failed.v1';
 function dayAfter(iso){const d=new Date(iso+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)}
 function todayLocal(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -147,8 +157,8 @@ async function fetchHistoryDate(date){
    if(!Array.isArray(list)) throw new Error('API 返回格式错误');
    const d=list.find(x=>x&&x.operator==='gd'&&x.date===date);
    if(!d){
-    if(payload.data&&payload.data.note)return {date,found:false,noDraw:true};
-    throw new Error('API 未返回 Grand Dragon 记录且没有无开奖说明，列入待核实重试');
+    if(payload.data&&(payload.data.no_draw===true||payload.data.status==='no_draw'||payload.data.note==='no_draw'))return {date,found:false,noDraw:true};
+    throw new Error('API 未返回 Grand Dragon 记录；不能据此认定当天无开奖，列入待核实重试');
    }
    const nums=[d.first,d.second,d.third,...(d.special||[]),...(d.consolation||[])].map(x=>String(x));
    if(!validNums(nums))throw new Error('号码不完整');
@@ -189,7 +199,7 @@ async function importHistoryDates(dates,label,advanceCursor=false){
  return {added,found,noDraw,failed,failureDetails};
 }
 $('import3Years').onclick=async()=>{
- const end=todayLocal();let cursor=localStorage.getItem(HISTORY_CURSOR)||HISTORY_START;
+ const end=HISTORY_END;let cursor=localStorage.getItem(HISTORY_CURSOR)||HISTORY_START;
  const dates=[];for(let d=cursor;d<=end;d=dayAfter(d))dates.push(d);
  if(!dates.length){$('historyProgress').textContent='日期范围已处理。请点击“重试失败日期”补齐未成功日期。';return}
  $('import3Years').disabled=true;

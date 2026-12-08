@@ -146,7 +146,10 @@ async function fetchHistoryDate(date){
    const payload=await response.json(),list=payload&&payload.data&&payload.data.results;
    if(!Array.isArray(list)) throw new Error('API 返回格式错误');
    const d=list.find(x=>x&&x.operator==='gd'&&x.date===date);
-   if(!d)throw new Error('该日期 API 没有返回 Grand Dragon 记录；不能据此认定当天没有开奖，已列入待核实重试');
+   if(!d){
+    if(payload.data&&payload.data.note)return {date,found:false,noDraw:true};
+    throw new Error('API 未返回 Grand Dragon 记录且没有无开奖说明，列入待核实重试');
+   }
    const nums=[d.first,d.second,d.third,...(d.special||[]),...(d.consolation||[])].map(x=>String(x));
    if(!validNums(nums))throw new Error('号码不完整');
    if(d.status==='verifying')throw new Error('该期仍在核对');
@@ -160,20 +163,28 @@ async function fetchHistoryDate(date){
 }
 async function importHistoryDates(dates,label,advanceCursor=false){
  let added=0,found=0,noDraw=0,failed=[],failureDetails=[];
- for(let i=0;i<dates.length;i++){
-  const date=dates[i];
-  try{const r=await fetchHistoryDate(date);if(r.found){found++;if(r.added)added++}else noDraw++}
-  catch(e){failed.push(date);failureDetails.push({date,error:e&&e.message?e.message:String(e)})}
+ const concurrency=3;
+ for(let base=0;base<dates.length;base+=concurrency){
+  const batch=dates.slice(base,base+concurrency);
+  const results=await Promise.all(batch.map(async date=>{
+   try{return {date,result:await fetchHistoryDate(date)}}
+   catch(e){return {date,error:e&&e.message?e.message:String(e)}}
+  }));
+  for(const item of results){
+   if(item.error){failed.push(item.date);failureDetails.push({date:item.date,error:item.error})}
+   else if(item.result.found){found++;if(item.result.added)added++}
+   else if(item.result.noDraw)noDraw++;
+  }
   save();
   if(advanceCursor){
-   localStorage.setItem(HISTORY_CURSOR,dayAfter(date));
+   localStorage.setItem(HISTORY_CURSOR,dayAfter(batch[batch.length-1]));
    const prior=JSON.parse(localStorage.getItem(HISTORY_FAILED)||'[]'),merged=new Set(prior);
-   if(failed.includes(date))merged.add(date);
+   results.forEach(item=>{if(item.error)merged.add(item.date)});
    localStorage.setItem(HISTORY_FAILED,JSON.stringify([...merged]));
   }
   const sample=failureDetails.slice(-3).map(x=>x.date+'('+x.error+')').join('；');
-  $('historyProgress').textContent=label+'：'+(i+1)+' / '+dates.length+' 天；新增 '+added+' 期；找到 '+found+' 期；API无记录/待核实 '+noDraw+' 天；失败 '+failed.length+' 天。'+(sample?'最近失败：'+sample:'');
-  await wait(1100);
+  $('historyProgress').textContent=label+'：'+Math.min(base+batch.length,dates.length)+' / '+dates.length+' 天；新增 '+added+' 期；找到 '+found+' 期；确认无开奖 '+noDraw+' 天；待核实失败 '+failed.length+' 天。'+(sample?'最近失败：'+sample:'');
+  await wait(250);
  }
  return {added,found,noDraw,failed,failureDetails};
 }

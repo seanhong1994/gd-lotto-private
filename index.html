@@ -43,7 +43,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <section class="card">
 <h2>导入 / 导出历史数据</h2>
 <div class="row"><input id="csvFile" type="file" accept=".csv,text/csv"><button id="importCsv">导入 CSV</button><button id="exportCsv">导出 Excel CSV</button></div>
-<p class="muted">CSV 格式：date,numbers；numbers 栏放 23 个以逗号分隔的四位号码。导入会按日期去重，不会覆盖已有记录。</p>
+<p class="muted">CSV 格式：date,numbers；numbers 栏放 23 个四位号码。普通导入按日期去重，不覆盖旧记录。</p>
+<div class="row"><input id="compareCsvFile" type="file" accept=".csv,text/csv"><button id="compareCsv" class="primary">导入第二来源并交叉核对</button><button id="exportAudit">导出核对报告</button></div>
+<p class="muted">第二来源 CSV 使用 date,numbers 两栏。完全一致＝交叉吻合；不同＝冲突并保留两份号码；本机没有该日期＝单一来源。不会覆盖原有号码。</p>
 </section>
 <section class="card">
 <h2>自动更新 Grand Dragon 开奖结果</h2>
@@ -85,7 +87,7 @@ function parseNums(s){return s.trim().split(/[\s,，;；]+/).filter(Boolean).map
 function add(date,nums,status='history'){if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!validNums(nums))return false;if(draws.some(d=>d.date===date))return false;draws.push({date,numbers:nums.map(String),source:'4dlivetoday.com',status});return true}
 function render(){
  $('drawCount').textContent=draws.length;$('numberCount').textContent=draws.reduce((n,d)=>n+(Array.isArray(d.numbers)?d.numbers.length:0),0);$('latestDate').textContent=draws[0]?.date||'—'; auditData();
- $('drawRows').innerHTML=draws.map(d=>'<tr><td>'+d.date+'</td><td>'+d.numbers.slice(0,3).join(' · ')+'</td><td>'+d.numbers.slice(3,13).join(' · ')+'</td><td>'+d.numbers.slice(13).join(' · ')+'</td><td><button data-del="'+d.date+'">删除</button></td></tr>').join('');
+ $('drawRows').innerHTML=draws.map(d=>'<tr><td>'+d.date+'<br><span class="muted">'+({cross_checked_match:'交叉吻合',conflict:'来源冲突',single_source:'单一来源'}[d.status]||'未交叉核对')+'</span></td><td>'+d.numbers.slice(0,3).join(' · ')+'</td><td>'+d.numbers.slice(3,13).join(' · ')+'</td><td>'+d.numbers.slice(13).join(' · ')+'</td><td><button data-del="'+d.date+'">删除</button></td></tr>').join('');
  $('drawRows').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(confirm('删除 '+b.dataset.del+' 这期记录？')){draws=draws.filter(d=>d.date!==b.dataset.del);save()}});
  stats();
 }
@@ -109,11 +111,34 @@ function stats(){
  $('positions').innerHTML=pos.map((a,i)=>'<div class="stat"><b>'+(i+1)+' 位</b><span>'+a.map((v,j)=>j+':'+v).join('　')+'</span></div>').join('');
 }
 function csv(rows){return '\ufeff'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n')}
+function parseHistoryCsv(text){
+ const lines=text.replace(/^\ufeff/,'').split(/\r?\n/).filter(Boolean),out=[];
+ for(let i=1;i<lines.length;i++){
+  const cols=lines[i].split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(x=>x.replace(/^"|"$/g,'').replace(/""/g,'"'));
+  if(cols.length<2)continue;const date=cols[0].trim(),nums=parseNums(cols.slice(1).join(' '));
+  if(/^\d{4}-\d{2}-\d{2}$/.test(date)&&validNums(nums))out.push({date,numbers:nums});
+ }return out;
+}
 function download(name,text,type='text/csv;charset=utf-8'){const a=document.createElement('a'),u=URL.createObjectURL(new Blob([text],{type}));a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 $('drawDate').value=new Date().toISOString().slice(0,10);
 $('addDraw').onclick=()=>{const ok=add($('drawDate').value,parseNums($('drawNumbers').value));if(ok){save();$('drawNumbers').value='';msg('已保存。')}else msg('保存失败：请检查日期、23 个四位号码，或该日期是否已存在。')};
 $('importCsv').onclick=async()=>{const f=$('csvFile').files[0];if(!f){msg('请先选择 CSV 文件。');return}const lines=(await f.text()).replace(/^\ufeff/,'').split(/\r?\n/).filter(Boolean);let count=0;for(let i=1;i<lines.length;i++){const m=lines[i].match(/^([^,]+),"(.*)"$/);if(!m)continue;const nums=parseNums(m[2]);if(add(m[1].trim(),nums))count++}save();msg('导入完成：新增 '+count+' 期；重复或格式不正确的记录已跳过。')};
 $('exportCsv').onclick=()=>download('gd-lotto-history.csv',csv([['date','numbers'],...draws.map(d=>[d.date,d.numbers.join(' ')])]));
+$('compareCsv').onclick=async()=>{
+ const file=$('compareCsvFile').files[0];if(!file){msg('请先选择第二来源 CSV。');return}
+ const rows=parseHistoryCsv(await file.text());if(!rows.length){msg('没有有效记录，请检查 date,numbers 两栏及每期23个四位号码。');return}
+ let matched=0,conflicts=0,single=0,duplicates=0;
+ for(const row of rows){
+  const old=draws.find(d=>d.date===row.date);
+  if(!old){draws.push({date:row.date,numbers:row.numbers,source:'independent_archive',status:'single_source',evidence:[{source:'independent_archive',numbers:row.numbers}]});single++;continue}
+  old.evidence=Array.isArray(old.evidence)?old.evidence:[{source:old.source||'existing_record',numbers:old.numbers}];
+  if(old.evidence.some(e=>e.source==='independent_archive')){duplicates++;continue}
+  old.evidence.push({source:'independent_archive',numbers:row.numbers});
+  if(old.numbers.join(',')===row.numbers.join(',')){old.status='cross_checked_match';matched++}else{old.status='conflict';conflicts++}
+ }
+ save();msg('核对完成：吻合 '+matched+' 期；冲突 '+conflicts+' 期；新增单一来源 '+single+' 期；重复 '+duplicates+' 期。');
+};
+$('exportAudit').onclick=()=>download('gd-lotto-cross-check-report.csv',csv([['date','status','primary_source','primary_numbers','second_source_numbers'],...draws.map(d=>[d.date,d.status||'unverified',d.source||'',(d.numbers||[]).join(' '),(d.evidence||[]).find(e=>e.source==='independent_archive')?.numbers?.join(' ')||''])]));
 async function sync(){
  try{
   msg('正在连接 4DLIVETODAY，读取 Grand Dragon 最新结果…');

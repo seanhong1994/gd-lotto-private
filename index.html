@@ -112,18 +112,40 @@ function stats(){
  $('positions').innerHTML=pos.map((a,i)=>'<div class="stat"><b>'+(i+1)+' 位</b><span>'+a.map((v,j)=>j+':'+v).join('　')+'</span></div>').join('');
 }
 function csv(rows){return '\ufeff'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n')}
+function parseCsvRows(text){
+ const rows=[];let row=[],field='',quoted=false;
+ text=String(text||'').replace(/^\\ufeff/,'');
+ for(let i=0;i<text.length;i++){
+  const c=text[i],next=text[i+1];
+  if(quoted){if(c==='"'&&next==='"'){field+='"';i++}else if(c==='"')quoted=false;else field+=c}
+  else if(c==='"'&&field==='')quoted=true;
+  else if(c===','){row.push(field);field=''}
+  else if(c==='\\n'){row.push(field);if(row.some(v=>v.trim()!==''))rows.push(row);row=[];field=''}
+  else if(c!=='\\r')field+=c;
+ }
+ row.push(field);if(row.some(v=>v.trim()!==''))rows.push(row);
+ return rows;
+}
+function validDate(date){
+ if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))return false;
+ const d=new Date(date+'T00:00:00Z');
+ return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===date;
+}
 function parseHistoryCsv(text){
- const lines=text.replace(/^\ufeff/,'').split(/\r?\n/).filter(Boolean),out=[];
- for(let i=1;i<lines.length;i++){
-  const cols=lines[i].split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(x=>x.replace(/^"|"$/g,'').replace(/""/g,'"'));
-  if(cols.length<2)continue;const date=cols[0].trim(),nums=parseNums(cols.slice(1).join(' '));
-  if(/^\d{4}-\d{2}-\d{2}$/.test(date)&&validNums(nums))out.push({date,numbers:nums});
- }return out;
+ const rows=parseCsvRows(text),out=[],seen=new Set(),issues={invalid:0,duplicate:0};
+ for(let i=1;i<rows.length;i++){
+  const cols=rows[i];if(cols.length<2){issues.invalid++;continue}
+  const date=String(cols[0]).trim(),nums=parseNums(cols.slice(1).join(' '));
+  if(!validDate(date)||!validNums(nums)){issues.invalid++;continue}
+  if(seen.has(date)){issues.duplicate++;continue}
+  seen.add(date);out.push({date,numbers:nums});
+ }
+ out.issues=issues;return out;
 }
 function download(name,text,type='text/csv;charset=utf-8'){const a=document.createElement('a'),u=URL.createObjectURL(new Blob([text],{type}));a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 $('drawDate').value=new Date().toISOString().slice(0,10);
 $('addDraw').onclick=()=>{const ok=add($('drawDate').value,parseNums($('drawNumbers').value));if(ok){save();$('drawNumbers').value='';msg('已保存。')}else msg('保存失败：请检查日期、23 个四位号码，或该日期是否已存在。')};
-$('importCsv').onclick=async()=>{const f=$('csvFile').files[0];if(!f){msg('请先选择 CSV 文件。');return}const lines=(await f.text()).replace(/^\ufeff/,'').split(/\r?\n/).filter(Boolean);let count=0;for(let i=1;i<lines.length;i++){const m=lines[i].match(/^([^,]+),"(.*)"$/);if(!m)continue;const nums=parseNums(m[2]);if(add(m[1].trim(),nums))count++}save();msg('导入完成：新增 '+count+' 期；重复或格式不正确的记录已跳过。')};
+$('importCsv').onclick=async()=>{const f=$('csvFile').files[0];if(!f){msg('请先选择 CSV 文件。');return}const rows=parseHistoryCsv(await f.text());let count=0,existing=0;for(const row of rows){if(draws.some(d=>d.date===row.date)){existing++;continue}if(add(row.date,row.numbers,'history'))count++}save();msg('导入完成：新增 '+count+' 期；已存在日期 '+existing+' 期跳过；格式错误 '+rows.issues.invalid+' 行；文件内重复日期 '+rows.issues.duplicate+' 行。原有记录未覆盖。')};
 $('exportCsv').onclick=()=>download('gd-lotto-history.csv',csv([['date','numbers'],...draws.map(d=>[d.date,d.numbers.join(' ')])]));
 $('compareCsv').onclick=async()=>{
  const file=$('compareCsvFile').files[0];if(!file){msg('请先选择第二来源 CSV。');return}
